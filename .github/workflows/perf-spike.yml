@@ -1,0 +1,29 @@
+name: perf-spike (gungraun on GitHub runners)
+on:
+  workflow_dispatch:
+  push:
+    branches: [spike/gungraun-ci]
+    paths: [perf-spike/**, .github/workflows/perf-spike.yml]
+jobs:
+  gungraun:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: perf-spike } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install valgrind
+        run: sudo apt-get update && sudo apt-get install -y valgrind && valgrind --version
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install gungraun-runner (matching version)
+        run: cargo install gungraun-runner --version 0.20.1
+      - name: Baseline run A (save)
+        run: cargo bench --bench spike -- --save-baseline=base 2>&1 | tee ../runA.txt
+      - name: Run B, same code, compare (expect no change = deterministic)
+        run: cargo bench --bench spike -- --baseline=base 2>&1 | tee ../runB.txt
+      - name: Run C, slow feature (2x work), compare (expect regression + failure)
+        id: c
+        continue-on-error: true
+        run: cargo bench --bench spike --features slow -- --baseline=base 2>&1 | tee ../runC.txt
+      - name: Summary
+        run: |
+          echo "step C outcome: ${{ steps.c.outcome }}" | tee -a $GITHUB_STEP_SUMMARY
+          for f in runA runB runC; do echo "## $f" >> $GITHUB_STEP_SUMMARY; echo '```' >> $GITHUB_STEP_SUMMARY; grep -E 'Instructions|Ir|Regression|limit' ../$f.txt | head -12 >> $GITHUB_STEP_SUMMARY; echo '```' >> $GITHUB_STEP_SUMMARY; done
