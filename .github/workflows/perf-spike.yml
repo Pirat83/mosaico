@@ -27,3 +27,17 @@ jobs:
         run: |
           echo "step C outcome: ${{ steps.c.outcome }}" | tee -a $GITHUB_STEP_SUMMARY
           for f in runA runB runC; do echo "## $f" >> $GITHUB_STEP_SUMMARY; echo '```' >> $GITHUB_STEP_SUMMARY; grep -E 'Instructions|Ir|Regression|limit' ../$f.txt | head -12 >> $GITHUB_STEP_SUMMARY; echo '```' >> $GITHUB_STEP_SUMMARY; done
+      - name: Bencher (unclaimed project, no key, no token)
+        working-directory: .
+        env:
+          BENCHER_PROJECT: perf-spike-${{ github.run_id }}
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh
+          ir() { sed 's/\x1b\[[0-9;]*m//g' "$1" | grep -m1 'Instructions:' | sed -E 's/.*Instructions:[[:space:]]+([0-9]+)\|.*/\1/'; }
+          for f in runA runC; do
+            printf '{"hot_path::bench_work":[{"measures":{"instructions":{"value":%s.0}}}]}' "$(ir $f.txt)" > $f.json
+            cat $f.json; echo
+          done
+          bencher run --branch main --hash "$(git rev-parse HEAD)" --adapter json --file runA.json 2>&1 | tee bencherA.txt
+          bencher run --branch pr --start-point main --start-point-hash "$(git rev-parse HEAD)" --adapter json --file runC.json 2>&1 | tee bencherC.txt
+          { echo '## Bencher output'; echo '```'; sed 's/\x1b\[[0-9;]*m//g' bencherA.txt bencherC.txt | head -60; echo '```'; } >> $GITHUB_STEP_SUMMARY
